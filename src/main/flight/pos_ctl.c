@@ -50,7 +50,7 @@
 #error "USE_LOCAL_POSITION require the use of USE_EKF"
 #endif
 
-PG_REGISTER_ARRAY_WITH_RESET_FN(positionProfile_t, POSITION_PROFILE_COUNT, positionProfiles, PG_POSITION_PROFILE, 2);
+PG_REGISTER_ARRAY_WITH_RESET_FN(positionProfile_t, POSITION_PROFILE_COUNT, positionProfiles, PG_POSITION_PROFILE, 3);
 
 void pgResetFn_positionProfiles(positionProfile_t *positionProfiles) {
     for (int i = 0; i < POSITION_PROFILE_COUNT; i++) {
@@ -61,6 +61,7 @@ void pgResetFn_positionProfiles(positionProfile_t *positionProfiles) {
         p->horz_max_v = 250;
         p->horz_max_a = 500;
         p->emerg_horz_max_a = 500;
+        p->emerg_horz_d_scale = 100;
         p->horz_max_iterm = 500;
         p->max_tilt = 30;
         p->vert_p = 30;
@@ -94,6 +95,7 @@ void initPositionRuntime(void) {
     posRuntime.horz_max_v = p->horz_max_v * 0.01f;
     posRuntime.horz_max_a = p->horz_max_a * 0.01f; 
     posRuntime.emerg_horz_max_a = p->emerg_horz_max_a * 0.01f;
+    posRuntime.emerg_horz_d = posRuntime.horz_d * p->emerg_horz_d_scale * 0.01f;
     posRuntime.horz_max_iterm = p->horz_max_iterm * 0.01f;
     posRuntime.max_tilt = DEGREES_TO_RADIANS(p->max_tilt);
     posRuntime.vert_p = p->vert_p * 0.1f;
@@ -506,21 +508,22 @@ void posGetAccSpNed(timeUs_t current) {
     }
     lastCall = current;
 
+    // The emergency hover's brake has its own gain scale and limit until it stops or a pilot takes over
+    const bool emergBraking = emerg_latched && posRuntime.arrest_motion && !manual_takeover
+            && (EMERG_HOVER_SWITCH_TAKEOVER || !emerg_takeover);
+    const float horzD = emergBraking ? posRuntime.emerg_horz_d : posRuntime.horz_d;
+
     // acceleration setpoint = velGains * velError
     fp_vector_t velIError;
     velIError = velIErrorBody;
     rotate_vector_with_quaternion(&velIError, &quat);
 
-    accSpNedFromPos.V.X = velError.V.X * posRuntime.horz_d  +  velIError.V.X * posRuntime.horz_i;
-    accSpNedFromPos.V.Y = velError.V.Y * posRuntime.horz_d  +  velIError.V.Y * posRuntime.horz_i;
+    accSpNedFromPos.V.X = velError.V.X * horzD  +  velIError.V.X * posRuntime.horz_i;
+    accSpNedFromPos.V.Y = velError.V.Y * horzD  +  velIError.V.Y * posRuntime.horz_i;
     accSpNedFromPos.V.Z = velError.V.Z * posRuntime.vert_d  +  velIError.V.Z * posRuntime.vert_i;
 
     // limit such that max acceleration likely results in bank angle below 40 deg
     // but log if acceleration saturated, so we can pause error integration
-    // Only the emergency hover's brake may go further, until it has stopped or a pilot
-    // takes over with the sticks (a switch takeover keeps it, EMERG_HOVER_SWITCH_TAKEOVER)
-    const bool emergBraking = emerg_latched && posRuntime.arrest_motion && !manual_takeover
-            && (EMERG_HOVER_SWITCH_TAKEOVER || !emerg_takeover);
     const float horzMaxA = emergBraking ? posRuntime.emerg_horz_max_a : posRuntime.horz_max_a;
     accSpXYSaturated = VEC3_XY_LENGTH(accSpNedFromPos) > horzMaxA;
     accSpZSaturated = (accSpNedFromPos.V.Z < -posRuntime.vert_max_a_up) || (accSpNedFromPos.V.Z > posRuntime.vert_max_a_down);
