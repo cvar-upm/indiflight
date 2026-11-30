@@ -257,7 +257,7 @@ indiprofile 2
 # from sysid_ws/replay_check/out/battery_sag/indiflight_battery_sag_indiprofile2.txt;
 # aggressive attitude/rate gains + tilt rate limit for hard braking (position cascade in positionprofile 0);
 # everything else except the actuator model and G1/G2 rows is identical to indiprofile 0
-set indi_attitude_gains = 3850,3850,500
+set indi_attitude_gains = 5250,5250,500
 set indi_rate_gains = 350,350,180
 set indi_attitude_max_tilt_rate = 1500
 set indi_attitude_max_yaw_rate = 500
@@ -282,6 +282,7 @@ set position_horizontal_i = 1
 set position_horizontal_d = 60
 set position_max_horizontal_speed = 500
 set position_emerg_max_horizontal_accel = 3500
+set position_emerg_horizontal_d_scale = 167
 set position_vertical_p = 90
 set position_vertical_i = 3
 set position_max_upwards_accel = 1000
